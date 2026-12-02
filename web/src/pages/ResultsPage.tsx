@@ -8,6 +8,7 @@ import { compressToEncodedURIComponent } from 'lz-string'
 
 interface AIResult {
   coverLetter: string
+  questionAnswers: string
   addBullets: string[]
   removeBullets: string[]
 }
@@ -72,6 +73,9 @@ export default function ResultsPage({ analysis, jobData, cvProfile, onReset }: R
   const [addBulletsCopied, setAddBulletsCopied] = useState(false)
   const [genCoverLetter, setGenCoverLetter] = useState(true)
   const [genCvEdits, setGenCvEdits] = useState(true)
+  const [genAnswerQuestions, setGenAnswerQuestions] = useState(false)
+  const [applicationQuestions, setApplicationQuestions] = useState('')
+  const [questionAnswersCopied, setQuestionAnswersCopied] = useState(false)
 
   const handleExportDocx = async () => {
     const { exportAnalysisDocx } = await import('../shared/utils/exportDocx')
@@ -324,7 +328,14 @@ VOICE REFERENCE — do not copy this, use it only to calibrate tone:
 - 2–3 existing items to REMOVE or de-emphasise, each with a brief reason why they are less relevant for this specific role.`
       : `Set "addBullets" and "removeBullets" to empty arrays.`
 
-    const prompt = `You are writing a cover letter on behalf of Charlie De Buriatte, a UK-based IT support and customer service professional. Match his exact writing voice and structure precisely.
+    const questionAnswersBlock = genAnswerQuestions && applicationQuestions.trim()
+      ? `Answer the following application questions on behalf of Charlie. Write each answer in his exact voice (British English, warm but professional, specific, no buzzwords, no em dashes, no flattery). Label each answer clearly with the question text before it. Keep answers concise and honest — typically 2–4 sentences each unless the question clearly warrants more. Do not pad answers out. Put all answers together as a single block of text in the "questionAnswers" field.
+
+Application questions:
+${applicationQuestions.trim()}`
+      : `Set "questionAnswers" to an empty string.`
+
+    const prompt = `You are writing on behalf of Charlie De Buriatte, a UK-based IT support and customer service professional. Match his exact writing voice and structure precisely.
 
 VOICE AND STYLE:
 - British English throughout (practise, recognise, programme, etc.)
@@ -353,8 +364,10 @@ Match Analysis:
 
 ${cvEditsBlock}
 
+${questionAnswersBlock}
+
 Respond ONLY with valid JSON, no markdown fences:
-{"coverLetter":"...","addBullets":["..."],"removeBullets":["..."]}`
+{"coverLetter":"...","questionAnswers":"...","addBullets":["..."],"removeBullets":["..."]}`
 
     try {
       const response = await fetch('https://api.anthropic.com/v1/messages', {
@@ -663,6 +676,7 @@ Respond ONLY with valid JSON, no markdown fences:
               AI Assistant
             </h4>
             {!aiResult && (
+              <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-4">
                 <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 cursor-pointer select-none">
                   <input
@@ -682,13 +696,32 @@ Respond ONLY with valid JSON, no markdown fences:
                   />
                   CV suggestions
                 </label>
+                <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={genAnswerQuestions}
+                    onChange={e => setGenAnswerQuestions(e.target.checked)}
+                    className="accent-forest-600"
+                  />
+                  Answer questions
+                </label>
                 <button
                   onClick={generateWithClaude}
-                  disabled={aiLoading || (!genCoverLetter && !genCvEdits)}
+                  disabled={aiLoading || (!genCoverLetter && !genCvEdits && !genAnswerQuestions) || (genAnswerQuestions && !applicationQuestions.trim())}
                   className="btn-primary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {aiLoading ? '⏳ Generating…' : '✨ Generate with Claude'}
                 </button>
+              </div>
+              {genAnswerQuestions && (
+                <textarea
+                  value={applicationQuestions}
+                  onChange={e => setApplicationQuestions(e.target.value)}
+                  placeholder="Paste the application questions here, one per line…"
+                  rows={5}
+                  className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 p-3 text-sm resize-y focus:outline-none focus:ring-2 focus:ring-forest-500"
+                />
+              )}
               </div>
             )}
           </div>
@@ -730,6 +763,26 @@ Respond ONLY with valid JSON, no markdown fences:
                   </p>
                 </div>
               </div>
+
+              {/* Question Answers */}
+              {aiResult.questionAnswers && (
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">Application Question Answers</p>
+                    <button
+                      onClick={() => { navigator.clipboard.writeText(aiResult.questionAnswers); setQuestionAnswersCopied(true); setTimeout(() => setQuestionAnswersCopied(false), 2000) }}
+                      className="btn-secondary text-xs"
+                    >
+                      {questionAnswersCopied ? '✓ Copied!' : '📋 Copy'}
+                    </button>
+                  </div>
+                  <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-4 border border-gray-200 dark:border-gray-700">
+                    <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">
+                      {aiResult.questionAnswers}
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {/* Add to CV */}
               {aiResult.addBullets.length > 0 && (() => {
